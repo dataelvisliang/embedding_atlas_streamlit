@@ -6,16 +6,28 @@ from embedding_atlas.projection import compute_text_projection
 
 st.set_page_config(layout="wide")
 
-# st.title("Embedding Atlas")
-# st.markdown("Explore wine descriptions using Apple's Embedding Atlas")
-
 # Sidebar controls
 with st.sidebar:
-    st.title("🌍Embedding Atlas")
+    st.title("🌍 Embedding Atlas")
     st.header("Configuration")
     
     # File upload
     uploaded_file = st.file_uploader("Upload CSV file", type=['csv'])
+    
+    # Text column selection
+    if uploaded_file is not None:
+        df_preview = pd.read_csv(uploaded_file)
+        text_columns = df_preview.select_dtypes(include=['object']).columns.tolist()
+        
+        if text_columns:
+            text_column = st.selectbox(
+                "Select text column for embedding",
+                options=text_columns,
+                help="Choose the column containing text data to visualize"
+            )
+        else:
+            st.error("No text columns found in CSV")
+            text_column = None
     
     # Process button
     process_button = st.button("🚀 Generate Atlas", type="primary")
@@ -23,42 +35,36 @@ with st.sidebar:
 # Initialize session state
 if 'processed_df' not in st.session_state:
     st.session_state['processed_df'] = None
+if 'text_column' not in st.session_state:
+    st.session_state['text_column'] = None
 
 # Main processing
-if uploaded_file is not None:
+if uploaded_file is not None and text_column is not None:
     # Load data
     if st.session_state['processed_df'] is None:
         df = pd.read_csv(uploaded_file)
-        st.success(f"✅ Loaded {len(df)} wine records")
-        
-        # # Show sample
-        # with st.expander("View raw data sample"):
-        #     st.dataframe(df.head(10))
+        st.success(f"✅ Loaded {len(df)} records")
     else:
         df = st.session_state['processed_df']
     
     if process_button:
         with st.spinner("Processing embeddings and projections..."):
-            # Check for description column
-            if 'description' not in df.columns:
-                st.error("❌ CSV must have a 'description' column")
-                st.stop()
-            
-            # Clean data - remove rows without descriptions
-            df_sample = df.dropna(subset=['description']).copy()
-            st.info(f"Processing {len(df_sample)} wine descriptions...")
+            # Clean data - remove rows without text in selected column
+            df_sample = df.dropna(subset=[text_column]).copy()
+            st.info(f"Processing {len(df_sample)} text entries...")
             
             # Compute text embeddings and 2D projection
             try:
                 compute_text_projection(
                     df_sample, 
-                    text="description",
+                    text=text_column,
                     x="projection_x", 
                     y="projection_y", 
                     neighbors="neighbors"
                 )
                 
                 st.session_state['processed_df'] = df_sample
+                st.session_state['text_column'] = text_column
                 st.success("✨ Atlas generated successfully!")
                 
             except Exception as e:
@@ -69,26 +75,24 @@ if uploaded_file is not None:
 # Visualization with Embedding Atlas
 if st.session_state['processed_df'] is not None:
     df_viz = st.session_state['processed_df']
-    
-    # st.header("🗺️ Interactive Embedding Atlas")
+    text_col = st.session_state['text_column']
     
     # Create the Embedding Atlas component
     try:
         value = embedding_atlas(
             df_viz,
-            text="description",
+            text=text_col,
             x="projection_x",
             y="projection_y",
             neighbors="neighbors",
-            # labels="automatic"        
-            )
+        )
         
         # Handle selection
         if value and "predicate" in value:
             predicate = value.get("predicate")
             
             if predicate is not None:
-                st.subheader("📊 Selected Wines")
+                st.subheader("📊 Selected Records")
                 
                 # Query the data frame with the SQL predicate
                 try:
@@ -97,14 +101,14 @@ if st.session_state['processed_df'] is not None:
                         "SELECT * FROM dataframe WHERE " + predicate
                     ).df()
                     
-                    st.success(f"Selected {len(selection)} wines")
+                    st.success(f"Selected {len(selection)} records")
                     st.dataframe(selection)
                     
                     # Download selection
                     st.download_button(
-                        label="📥 Download Selected Wines",
+                        label="📥 Download Selected Records",
                         data=selection.to_csv(index=False).encode('utf-8'),
-                        file_name='selected_wines.csv',
+                        file_name='selected_records.csv',
                         mime='text/csv'
                     )
                     
@@ -115,7 +119,7 @@ if st.session_state['processed_df'] is not None:
         st.download_button(
             label="📥 Download All Embeddings",
             data=df_viz.to_csv(index=False).encode('utf-8'),
-            file_name='wine_embeddings_full.csv',
+            file_name='embeddings_full.csv',
             mime='text/csv'
         )
         
@@ -124,33 +128,7 @@ if st.session_state['processed_df'] is not None:
         st.info("Make sure embedding-atlas is properly installed")
 
 else:
-    st.info("👆 Upload your wine data CSV and click 'Generate Atlas' to begin")
-    
-    # # Instructions
-    # with st.expander("ℹ️ How to use"):
-    #     st.markdown("""
-    #     ## Setup
-        
-    #     ```bash
-    #     pip install embedding-atlas streamlit pandas duckdb
-    #     ```
-        
-    #     ## Usage
-        
-    #     1. **Upload CSV**: Must have a `description` column
-    #     2. **Configure**: Select sample size
-    #     3. **Generate**: Click the button to create the atlas
-    #     4. **Explore**: 
-    #        - Zoom in/out to see labels at different levels
-    #        - Click and drag to select regions
-    #        - Hover over points for details
-    #     5. **Export**: Download selections or full embeddings
-        
-    #     Labels appear automatically at different zoom levels based on density.
-    #     """)
+    st.info("👆 Upload your CSV file, select a text column, and click 'Generate Atlas' to begin")
 
 st.markdown("---")
 st.markdown("Built with [Apple Embedding Atlas](https://apple.github.io/embedding-atlas/)")
-
-# cd "C:\Users\liang\Desktop\ML Notebooks\Atlas"
-# python -m streamlit run atlas.py
